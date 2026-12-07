@@ -29,16 +29,37 @@ export async function createOrderForUser(userId: string) {
       throw new OrderError("Your cart is empty", 400);
     }
 
-    for (const item of cart.products) {
-      if (item.product.stock < item.quantity) {
+    // Ordena por productId para evitar deadlocks em transações concorrentes
+    const sortedItems = [...cart.products].sort((a, b) =>
+      a.productId.localeCompare(b.productId),
+    );
+
+    // Decremento atômico condicional: o PostgreSQL trava cada linha durante o UPDATE
+    // e garante que duas compras simultâneas nunca deixem o estoque negativo.
+    for (const item of sortedItems) {
+      const updated = await tx.product.updateMany({
+        where: {
+          id: item.productId,
+          stock: {
+            gte: item.quantity,
+          },
+        },
+        data: {
+          stock: {
+            decrement: item.quantity,
+          },
+        },
+      });
+
+      if (updated.count === 0) {
         throw new OrderError(
-          `Insufficient stock for product "${item.product.name}". Available: ${item.product.stock}, requested: ${item.quantity}`,
-          400,
+          `Insufficient stock for product "${item.product.name}".`,
+          409,
         );
       }
     }
 
-    const total = cart.products.reduce((acc, curr) => {
+    const total = sortedItems.reduce((acc, curr) => {
       return acc + curr.product.price * curr.quantity;
     }, 0);
 
@@ -47,7 +68,7 @@ export async function createOrderForUser(userId: string) {
         total,
         userId,
         items: {
-          create: cart.products.map((item) => ({
+          create: sortedItems.map((item) => ({
             productId: item.productId,
             quantity: item.quantity,
             price: item.product.price,
@@ -55,22 +76,19 @@ export async function createOrderForUser(userId: string) {
         },
       },
       include: {
-        items: true,
+        items: {
+          include: {
+            product: true,
+          },
+        },
+        user: {
+          select: {
+            name: true,
+            email: true,
+          },
+        },
       },
     });
-
-    await Promise.all(
-      cart.products.map((item) =>
-        tx.product.update({
-          where: { id: item.productId },
-          data: {
-            stock: {
-              decrement: item.quantity, // Subtrai a quantidade comprada
-            },
-          },
-        }),
-      ),
-    );
 
     await tx.cartItem.deleteMany({
       where: {

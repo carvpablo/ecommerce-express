@@ -1,7 +1,9 @@
 import Stripe from "stripe";
 import { Request, Response } from "express";
 import { prisma } from "../db.js";
-import { createOrderForUser } from "../util/createOrder.js";
+import { createOrderForUser, OrderError } from "../util/createOrder.js";
+import { buildOrderConfirmationEmail } from "../util/orderEmailTemplate.js";
+import { Resend } from "resend";
 
 export const createCheckOut = async (req: Request, res: Response) => {
   const stripeSecretKey = process.env.STRIPE_SECRET_KEY;
@@ -31,6 +33,14 @@ export const createCheckOut = async (req: Request, res: Response) => {
 
     if (!data || data.products.length === 0) {
       return res.status(400).json({ error: "Your cart is empty" });
+    }
+
+    for (const item of data.products) {
+      if (item.product.stock < item.quantity) {
+        return res.status(409).json({
+          error: `Estoque insuficiente para "${item.product.name}". Disponível: ${item.product.stock}.`,
+        });
+      }
     }
 
     const session = await stripe.checkout.sessions.create({
@@ -112,7 +122,65 @@ export const webHookEndpoint = async (req: Request, res: Response) => {
           return res.status(400).json({ error: "Missing userId in metadata" });
         }
 
-        await createOrderForUser(userId);
+        let order;
+        try {
+          order = await createOrderForUser(userId);
+        } catch (orderErr) {
+          if (orderErr instanceof OrderError && orderErr.status === 409) {
+            const paymentIntentId =
+              typeof sessionCompleted.payment_intent === "string"
+                ? sessionCompleted.payment_intent
+                : sessionCompleted.payment_intent?.id;
+
+            if (paymentIntentId) {
+              try {
+                await stripe.refunds.create({
+                  payment_intent: paymentIntentId,
+                });
+                console.warn(
+                  `Out of stock for session ${sessionCompleted.id}. Automatic refund issued for PaymentIntent ${paymentIntentId}.`,
+                );
+              } catch (refundErr: any) {
+                console.error(
+                  `Failed to issue automatic refund for ${paymentIntentId}:`,
+                  refundErr?.message || refundErr,
+                );
+              }
+            }
+
+            return res
+              .status(200)
+              .json({ refunded: true, reason: orderErr.message });
+          }
+          throw orderErr;
+        }
+
+        const resendApiKey = process.env.RESEND_API_KEY;
+        if (!resendApiKey) {
+          console.warn(
+            "RESEND_API_KEY is not set; skipping confirmation email.",
+          );
+        } else {
+          try {
+            const resend = new Resend(resendApiKey);
+            const { data, error } = await resend.emails.send({
+              from: "onboarding@resend.dev",
+              to: "plemosc480@gmail.com",
+              subject: `Pedido #${order.orderNumber} confirmado - E-Shop`,
+              html: buildOrderConfirmationEmail(order),
+            });
+            if (error) {
+              console.error("Resend API error:", error);
+            } else {
+              console.log("Confirmation email sent:", data?.id);
+            }
+          } catch (emailErr: any) {
+            console.error(
+              "Failed to send confirmation email:",
+              emailErr?.message || emailErr,
+            );
+          }
+        }
         // Then define and call a method to handle the successful payment intent.
         // handlePaymentIntentSucceeded(paymentIntent);
         // Optional: set FETCH_FULL_EVENT=true to retrieve the full event when you
