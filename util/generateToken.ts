@@ -10,7 +10,7 @@ export function generateToken(user: User, res: Response) {
     throw new Error("JWT_SECRET environment variable is missing!");
   }
 
-  const token = jwt.sign({ id: user.id }, secret, {
+  const token = jwt.sign({ id: user.id, role: user.role }, secret, {
     expiresIn: "7d",
   });
 

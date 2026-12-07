@@ -25,7 +25,11 @@ export const signIn = async (req: Request, res: Response) => {
 
     generateToken(user, res);
 
-    return res.status(201).json({ message: "User created successfully" });
+    return res.status(201).json({
+      message: "User created successfully",
+      name: user.name,
+      role: user.role,
+    });
   } catch (err: any) {
     if (err.code === "P2002") {
       return res.status(400).json({ error: "Email already registered" });
@@ -56,9 +60,11 @@ export const logIn = async (req: Request, res: Response) => {
 
     generateToken(user, res);
 
-    return res
-      .status(200)
-      .json({ message: "User logged successfully", name: user.name });
+    return res.status(200).json({
+      message: "User logged successfully",
+      name: user.name,
+      role: user.role,
+    });
   } catch (err) {
     console.error(err);
     return res.status(500).json({ error: "Error logging in" });
