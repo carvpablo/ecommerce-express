@@ -9,9 +9,11 @@ import productsRouter from "./routes/productsRoutes.js";
 import userRouter from "./routes/userRoutes.js";
 import orderRouter from "./routes/orderRoutes.js";
 import checkOutRouter from "./routes/checkoutRoutes.js";
+import dashboardRouter from "./routes/dashboardRoutes.js";
 import { webHookEndpoint } from "./controllers/checkoutController.js";
 
 import { validateToken } from "./middlewares/validateToken.js";
+import { requireAdmin } from "./middlewares/requireAdmin.js";
 
 const app = express();
 
@@ -35,6 +37,7 @@ app.use("/products", productsRouter);
 app.use("/users", validateToken, userRouter);
 app.use("/orders", validateToken, orderRouter);
 app.use("/checkout", validateToken, checkOutRouter);
+app.use("/dashboard", validateToken, requireAdmin, dashboardRouter);
 
 app.listen(PORT, () => {
   console.log(`Server is running on port ${PORT}`);
