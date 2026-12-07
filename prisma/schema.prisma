@@ -27,6 +27,7 @@ model User {
   role      Role     @default(USER)
   cart      Cart?
   order     Order[]
+  ratings   Rating[]
 }
 
 enum ProductType {
@@ -46,6 +47,20 @@ model Product {
   stock       Int
   cartItems   CartItem[]
   orderItems  OrderItem[]
+  ratings     Rating[]
+}
+
+model Rating {
+  id        String   @id @default(uuid())
+  stars     Int
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  productId String
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, productId])
 }
 
 model CartItem {
