@@ -39,6 +39,10 @@ app.use("/orders", validateToken, orderRouter);
 app.use("/checkout", validateToken, checkOutRouter);
 app.use("/dashboard", validateToken, requireAdmin, dashboardRouter);
 
-app.listen(PORT, () => {
-  console.log(`Server is running on port ${PORT}`);
-});
+if (process.env.NODE_ENV !== "test") {
+  app.listen(PORT, () => {
+    console.log(`Server is running on port ${PORT}`);
+  });
+}
+
+export default app;
